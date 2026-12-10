@@ -10,16 +10,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Theos
+      - name: Install Dependencies and Theos
         run: |
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install ldid
           git clone --recursive https://github.com/theos/theos.git $HOME/theos
+          mkdir -p $HOME/theos/sdks
+          SDK_URL=$(curl -s https://api.github.com/repos/theos/sdks/releases/latest | grep "browser_download_url.*iPhoneOS.*\.sdk\.tar\.xz" | head -n 1 | cut -d '"' -f 4)
+          curl -L "$SDK_URL" | tar -xJ -C $HOME/theos/sdks
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Compile Dylib
         run: |
           make
           mkdir -p dist
-          cp .theos/obj/debug/TikTokCustomColors.dylib dist/ || cp .theos/obj/TikTokCustomColors.dylib dist/
+          find .theos/obj -name "TikTokCustomColors.dylib" -exec cp {} dist/ \;
 
       - name: Upload Dylib
         uses: actions/upload-artifact@v4
