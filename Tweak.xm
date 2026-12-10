@@ -6,11 +6,9 @@ static NSString * const kEnableDescKey = @"TTC_EnableDescColor";
 static NSString * const kDescHexKey    = @"TTC_DescColorHex";
 static NSString * const kEnableTagKey  = @"TTC_EnableTagColor";
 static NSString * const kTagHexKey     = @"TTC_TagColorHex";
-static NSString * const kHideGearKey   = @"TTC_HideGearButton";
-static NSString * const kGearPosXKey   = @"TTC_GearPosX";
-static NSString * const kGearPosYKey   = @"TTC_GearPosY";
 
-// تحويل Hex إلى UIColor
+static const NSInteger kTTCSectionViewTag = 987654;
+
 static UIColor *ColorFromHex(NSString *hexString) {
     if (!hexString || hexString.length == 0) return nil;
     unsigned rgbValue = 0;
@@ -23,7 +21,6 @@ static UIColor *ColorFromHex(NSString *hexString) {
                            alpha:1.0];
 }
 
-// تحويل UIColor إلى Hex
 static NSString *HexFromUIColor(UIColor *color) {
     if (!color) return @"#FFFFFF";
     CGFloat r = 0, g = 0, b = 0, a = 0;
@@ -39,7 +36,6 @@ static NSString *HexFromUIColor(UIColor *color) {
             lroundf(b * 255.0f)];
 }
 
-// تلوين النكنيم
 static void ApplySimpleColor(UIView *view, UIColor *targetColor) {
     if (!view || !targetColor) return;
 
@@ -64,7 +60,6 @@ static void ApplySimpleColor(UIView *view, UIColor *targetColor) {
     }
 }
 
-// تلوين الوصف والهاشتاقات كل واحد بلونه
 static void ApplyDescriptionAndTagsColor(UIView *view, UIColor *descColor, UIColor *tagColor) {
     if (!view || (!descColor && !tagColor)) return;
 
@@ -108,7 +103,7 @@ static void ApplyDescriptionAndTagsColor(UIView *view, UIColor *descColor, UICol
     }
 }
 
-#pragma mark - واجهة الإعدادات داخل التيك توك
+#pragma mark - واجهة إعدادات الألوان
 
 @interface TTCSettingsViewController : UITableViewController <UIColorPickerViewControllerDelegate>
 @property (nonatomic, assign) NSInteger activeColorSection;
@@ -142,14 +137,14 @@ static void ApplyDescriptionAndTagsColor(UIView *view, UIColor *descColor, UICol
         case 0: return @"اسم الحساب (Nickname)";
         case 1: return @"وصف الفيديو (Description)";
         case 2: return @"الهاشتاقات والمنشن (# & @)";
-        case 3: return @"أيقونة الإعدادات العائمة";
+        case 3: return @"خيارات إضافية";
         default: return nil;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 3) {
-        return @"ملاحظة: إذا أخفيت الأيقونة، المس الشاشة بـ 3 أصابع في أي وقت لإظهارها مرة ثانية. التغييرات تطبق مع سحب الفيديو التالي.";
+        return @"التغييرات تطبق تلقائياً بمجرد سحب الفيديو التالي.";
     }
     return nil;
 }
@@ -159,13 +154,9 @@ static void ApplyDescriptionAndTagsColor(UIView *view, UIColor *descColor, UICol
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
     if (indexPath.section == 3) {
-        cell.textLabel.text = @"إخفاء أيقونة الترس العائمة";
-        cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        UISwitch *toggle = [[UISwitch alloc] init];
-        toggle.on = [defaults boolForKey:kHideGearKey];
-        toggle.tag = 99;
-        [toggle addTarget:self action:@selector(switchChanged:) forControlEvents:UIControlEventValueChanged];
-        cell.accessoryView = toggle;
+        cell.textLabel.text = @"إعادة الألوان الافتراضية";
+        cell.textLabel.textColor = [UIColor systemRedColor];
+        cell.textLabel.textAlignment = NSTextAlignmentCenter;
         return cell;
     }
 
@@ -199,18 +190,24 @@ static void ApplyDescriptionAndTagsColor(UIView *view, UIColor *descColor, UICol
 
 - (void)switchChanged:(UISwitch *)sender {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    if (sender.tag == 99) {
-        [defaults setBool:sender.isOn forKey:kHideGearKey];
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"TTCToggleGearVisibility" object:nil];
-        return;
-    }
-
     NSString *enableKey = (sender.tag == 0) ? kEnableNickKey : (sender.tag == 1 ? kEnableDescKey : kEnableTagKey);
     [defaults setBool:sender.isOn forKey:enableKey];
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 3) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        [defaults setBool:YES forKey:kEnableNickKey];
+        [defaults setObject:@"#FFD700" forKey:kNickHexKey];
+        [defaults setBool:YES forKey:kEnableDescKey];
+        [defaults setObject:@"#00E5FF" forKey:kDescHexKey];
+        [defaults setBool:YES forKey:kEnableTagKey];
+        [defaults setObject:@"#FF4081" forKey:kTagHexKey];
+        [self.tableView reloadData];
+        return;
+    }
+
     if (indexPath.section < 3 && indexPath.row == 1) {
         self.activeColorSection = indexPath.section;
         NSString *hexKey = (indexPath.section == 0) ? kNickHexKey : (indexPath.section == 1 ? kDescHexKey : kTagHexKey);
@@ -236,105 +233,42 @@ static void ApplyDescriptionAndTagsColor(UIView *view, UIColor *descColor, UICol
 
 @end
 
-#pragma mark - أيقونة الإعدادات العائمة
+#pragma mark - فتح الإعدادات وإضافتها في القائمة الجانبية تحت ASJTok
 
-static UIButton *gFloatingGearButton = nil;
-
-static UIWindow *GetActiveKeyWindow(void) {
+static UIWindow *GetMainAppWindow(void) {
+    UIWindow *foundWindow = nil;
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
-        if (scene.activationState == UISceneActivationStateForegroundActive && [scene isKindOfClass:[UIWindowScene class]]) {
-            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-                if (window.isKeyWindow) return window;
+        if ([scene isKindOfClass:[UIWindowScene class]]) {
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            for (UIWindow *window in windowScene.windows) {
+                if (!window.hidden && window.windowLevel == UIWindowLevelNormal) {
+                    if (window.isKeyWindow) return window;
+                    foundWindow = window;
+                }
             }
         }
     }
-    return nil;
+    return foundWindow;
 }
 
-@interface TTCFloatingHandler : NSObject
+@interface TTCMenuActionHandler : NSObject
 + (instancetype)shared;
-- (void)setupFloatingGear;
+- (void)openSettings;
 @end
 
-@implementation TTCFloatingHandler
+@implementation TTCMenuActionHandler
 
 + (instancetype)shared {
-    static TTCFloatingHandler *instance;
+    static TTCMenuActionHandler *instance;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        instance = [[TTCFloatingHandler alloc] init];
+        instance = [[TTCMenuActionHandler alloc] init];
     });
     return instance;
 }
 
-- (void)setupFloatingGear {
-    UIWindow *window = GetActiveKeyWindow();
-    if (!window || gFloatingGearButton) return;
-
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    CGFloat savedX = [defaults floatForKey:kGearPosXKey];
-    CGFloat savedY = [defaults floatForKey:kGearPosYKey];
-    if (savedX <= 0) savedX = window.bounds.size.width - 58;
-    if (savedY <= 0) savedY = 140;
-
-    gFloatingGearButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    gFloatingGearButton.frame = CGRectMake(savedX, savedY, 44, 44);
-    gFloatingGearButton.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.65];
-    gFloatingGearButton.tintColor = [UIColor whiteColor];
-    gFloatingGearButton.layer.cornerRadius = 22;
-    gFloatingGearButton.layer.borderWidth = 1.2;
-    gFloatingGearButton.layer.borderColor = [[UIColor whiteColor] colorWithAlphaComponent:0.3].CGColor;
-    gFloatingGearButton.hidden = [defaults boolForKey:kHideGearKey];
-
-    UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
-    [gFloatingGearButton setImage:[UIImage systemImageNamed:@"paintbrush.fill" withConfiguration:config] forState:UIControlStateNormal];
-
-    [gFloatingGearButton addTarget:self action:@selector(openSettings) forControlEvents:UIControlEventTouchUpInside];
-
-    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
-    [gFloatingGearButton addGestureRecognizer:pan];
-
-    UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleGearByGesture)];
-    threeFingerTap.numberOfTouchesRequired = 3;
-    [window addGestureRecognizer:threeFingerTap];
-
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(updateGearVisibility) name:@"TTCToggleGearVisibility" object:nil];
-
-    [window addSubview:gFloatingGearButton];
-}
-
-- (void)handlePan:(UIPanGestureRecognizer *)pan {
-    UIView *superview = gFloatingGearButton.superview;
-    CGPoint translation = [pan translationInView:superview];
-    CGPoint newCenter = CGPointMake(gFloatingGearButton.center.x + translation.x,
-                                    gFloatingGearButton.center.y + translation.y);
-
-    newCenter.x = MAX(26, MIN(superview.bounds.size.width - 26, newCenter.x));
-    newCenter.y = MAX(60, MIN(superview.bounds.size.height - 60, newCenter.y));
-
-    gFloatingGearButton.center = newCenter;
-    [pan setTranslation:CGPointZero inView:superview];
-
-    if (pan.state == UIGestureRecognizerStateEnded) {
-        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-        [defaults setFloat:gFloatingGearButton.frame.origin.x forKey:kGearPosXKey];
-        [defaults setFloat:gFloatingGearButton.frame.origin.y forKey:kGearPosYKey];
-    }
-}
-
-- (void)toggleGearByGesture {
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    BOOL currentHide = [defaults boolForKey:kHideGearKey];
-    [defaults setBool:!currentHide forKey:kHideGearKey];
-    [self updateGearVisibility];
-}
-
-- (void)updateGearVisibility {
-    gFloatingGearButton.hidden = [[NSUserDefaults standardUserDefaults] boolForKey:kHideGearKey];
-}
-
 - (void)openSettings {
-    UIWindow *window = GetActiveKeyWindow();
+    UIWindow *window = GetMainAppWindow();
     UIViewController *rootVC = window.rootViewController;
     while (rootVC.presentedViewController) {
         rootVC = rootVC.presentedViewController;
@@ -347,7 +281,137 @@ static UIWindow *GetActiveKeyWindow(void) {
 
 @end
 
-#pragma mark - هوكس التيك توك (التلوين والتشغيل)
+static void CollectTextsFromView(UIView *view, NSMutableArray<NSString *> *texts) {
+    if (!view) return;
+    if ([view respondsToSelector:@selector(text)]) {
+        NSString *t = [(id)view text];
+        if (t.length > 0) [texts addObject:t];
+    }
+    for (UIView *sub in view.subviews) {
+        CollectTextsFromView(sub, texts);
+    }
+}
+
+static BOOL IsProfileSideMenuTable(UITableView *tableView) {
+    if (!tableView) return NO;
+
+    if (tableView.dataSource) {
+        NSString *dsClass = NSStringFromClass([tableView.dataSource class]);
+        if ([dsClass rangeOfString:@"SideMenu" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            return YES;
+        }
+    }
+
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    for (UITableViewCell *cell in tableView.visibleCells) {
+        CollectTextsFromView(cell, texts);
+    }
+
+    BOOL hasASJ = NO;
+    BOOL hasSettingsRow = NO;
+    BOOL hasDrawerItem = NO;
+
+    for (NSString *t in texts) {
+        if ([t rangeOfString:@"ASJTok" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            hasASJ = YES;
+        }
+        if ([t isEqualToString:@"Settings and privacy"] || [t isEqualToString:@"الإعدادات والخصوصية"]) {
+            hasSettingsRow = YES;
+        }
+        if ([t isEqualToString:@"Balance"] || [t isEqualToString:@"الرصيد"] ||
+            [t isEqualToString:@"Activity center"] || [t isEqualToString:@"مركز الأنشطة"] ||
+            [t isEqualToString:@"Your QR code"] || [t isEqualToString:@"رمز QR"]) {
+            hasDrawerItem = YES;
+        }
+    }
+
+    return hasASJ || (hasSettingsRow && hasDrawerItem);
+}
+
+static UIView *BuildTTCSectionView(CGFloat width) {
+    UIView *sectionView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, 96.0)];
+    sectionView.tag = kTTCSectionViewTag;
+    sectionView.backgroundColor = [UIColor clearColor];
+
+    UIView *separator = [[UIView alloc] initWithFrame:CGRectMake(20, 6, width - 40, 0.5)];
+    separator.backgroundColor = [UIColor separatorColor];
+    [sectionView addSubview:separator];
+
+    UILabel *headerLabel = [[UILabel alloc] initWithFrame:CGRectMake(20, 18, width - 40, 18)];
+    headerLabel.text = @"TikTok Colors";
+    headerLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    headerLabel.textColor = [UIColor secondaryLabelColor];
+    [sectionView addSubview:headerLabel];
+
+    UIButton *rowButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    rowButton.frame = CGRectMake(0, 40, width, 50);
+    [rowButton addTarget:[TTCMenuActionHandler shared]
+                  action:@selector(openSettings)
+        forControlEvents:UIControlEventTouchUpInside];
+
+    UIImageSymbolConfiguration *iconConfig = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium];
+    UIImageView *iconView = [[UIImageView alloc] initWithFrame:CGRectMake(20, 14, 22, 22)];
+    iconView.image = [UIImage systemImageNamed:@"paintbrush.fill" withConfiguration:iconConfig];
+    iconView.tintColor = [UIColor labelColor];
+    iconView.contentMode = UIViewContentModeScaleAspectFit;
+    iconView.userInteractionEnabled = NO;
+    [rowButton addSubview:iconView];
+
+    UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(56, 14, width - 96, 22)];
+    titleLabel.text = @"TikTokColors";
+    titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
+    titleLabel.textColor = [UIColor labelColor];
+    titleLabel.userInteractionEnabled = NO;
+    [rowButton addSubview:titleLabel];
+
+    UIImageSymbolConfiguration *chevConfig = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
+    UIImageView *chevronView = [[UIImageView alloc] initWithFrame:CGRectMake(width - 34, 18, 14, 14)];
+    chevronView.image = [UIImage systemImageNamed:@"chevron.right" withConfiguration:chevConfig];
+    chevronView.tintColor = [UIColor tertiaryLabelColor];
+    chevronView.contentMode = UIViewContentModeScaleAspectFit;
+    chevronView.userInteractionEnabled = NO;
+    [rowButton addSubview:chevronView];
+
+    [sectionView addSubview:rowButton];
+    return sectionView;
+}
+
+static void AttachTTCToSideMenuIfNeeded(UITableView *tableView) {
+    CGFloat width = tableView.bounds.size.width;
+    if (width <= 0) return;
+
+    if ([tableView.tableFooterView viewWithTag:kTTCSectionViewTag] != nil) {
+        return;
+    }
+
+    if (!IsProfileSideMenuTable(tableView)) {
+        return;
+    }
+
+    UIView *ttcView = BuildTTCSectionView(width);
+    UIView *existingFooter = tableView.tableFooterView;
+
+    if (existingFooter && existingFooter.tag != kTTCSectionViewTag) {
+        CGFloat existingHeight = existingFooter.frame.size.height;
+        UIView *wrapper = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, existingHeight + 96.0)];
+        existingFooter.frame = CGRectMake(0, 0, width, existingHeight);
+        ttcView.frame = CGRectMake(0, existingHeight, width, 96.0);
+        [wrapper addSubview:existingFooter];
+        [wrapper addSubview:ttcView];
+        tableView.tableFooterView = wrapper;
+    } else {
+        tableView.tableFooterView = ttcView;
+    }
+}
+
+%hook UITableView
+- (void)layoutSubviews {
+    %orig;
+    AttachTTCToSideMenuIfNeeded(self);
+}
+%end
+
+#pragma mark - هوكس تلوين النكنيم والوصف والهاشتاقات
 
 @interface AWEPlayInteractionAuthorElement : NSObject
 @property (nonatomic, strong) UIView *view;
@@ -392,18 +456,12 @@ static UIWindow *GetActiveKeyWindow(void) {
 %end
 
 %ctor {
-    // القيم الافتراضية لأول تشغيل
     [[NSUserDefaults standardUserDefaults] registerDefaults:@{
         kEnableNickKey: @YES,
         kNickHexKey:    @"#FFD700",
         kEnableDescKey: @YES,
         kDescHexKey:    @"#00E5FF",
         kEnableTagKey:  @YES,
-        kTagHexKey:     @"#FF4081",
-        kHideGearKey:   @NO
+        kTagHexKey:     @"#FF4081"
     }];
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [[TTCFloatingHandler shared] setupFloatingGear];
-    });
 }
