@@ -1,0 +1,8 @@
+Package: com.custom.tiktokcolors
+Name: TikTokCustomColors
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Custom Nickname, Description and Hashtag colors for TikTok
+Maintainer: Custom
+Author: Custom
+Section: Tweaks
