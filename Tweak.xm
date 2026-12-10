@@ -273,6 +273,10 @@ static UIWindow *GetMainAppWindow(void) {
     while (rootVC.presentedViewController) {
         rootVC = rootVC.presentedViewController;
     }
+    if ([rootVC isKindOfClass:[UINavigationController class]]) {
+        UIViewController *topVC = ((UINavigationController *)rootVC).topViewController;
+        if ([topVC isKindOfClass:[TTCSettingsViewController class]]) return;
+    }
 
     TTCSettingsViewController *settingsVC = [[TTCSettingsViewController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:settingsVC];
@@ -281,51 +285,29 @@ static UIWindow *GetMainAppWindow(void) {
 
 @end
 
-static void CollectTextsFromView(UIView *view, NSMutableArray<NSString *> *texts) {
-    if (!view) return;
-    if ([view respondsToSelector:@selector(text)]) {
-        NSString *t = [(id)view text];
-        if (t.length > 0) [texts addObject:t];
+static void ScanLabelsInView(UIView *view, UIView *ignoreSubtree, BOOL *foundTarget, CGFloat *maxBottomY, UIView *rootScroll) {
+    if (!view || view == ignoreSubtree || view.hidden || view.alpha < 0.01) return;
+
+    if ([view isKindOfClass:[UILabel class]]) {
+        NSString *t = ((UILabel *)view).text;
+        if (t.length > 0) {
+            if ([t rangeOfString:@"ASJTok" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                [t rangeOfString:@"ASJ tools" options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                [t isEqualToString:@"Settings and privacy"] ||
+                [t isEqualToString:@"الإعدادات والخصوصية"]) {
+                *foundTarget = YES;
+            }
+            CGRect rectInScroll = [view convertRect:view.bounds toView:rootScroll];
+            CGFloat bottom = CGRectGetMaxY(rectInScroll);
+            if (bottom > *maxBottomY && bottom < 3000) {
+                *maxBottomY = bottom;
+            }
+        }
     }
+
     for (UIView *sub in view.subviews) {
-        CollectTextsFromView(sub, texts);
+        ScanLabelsInView(sub, ignoreSubtree, foundTarget, maxBottomY, rootScroll);
     }
-}
-
-static BOOL IsProfileSideMenuTable(UITableView *tableView) {
-    if (!tableView) return NO;
-
-    if (tableView.dataSource) {
-        NSString *dsClass = NSStringFromClass([tableView.dataSource class]);
-        if ([dsClass rangeOfString:@"SideMenu" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-            return YES;
-        }
-    }
-
-    NSMutableArray<NSString *> *texts = [NSMutableArray array];
-    for (UITableViewCell *cell in tableView.visibleCells) {
-        CollectTextsFromView(cell, texts);
-    }
-
-    BOOL hasASJ = NO;
-    BOOL hasSettingsRow = NO;
-    BOOL hasDrawerItem = NO;
-
-    for (NSString *t in texts) {
-        if ([t rangeOfString:@"ASJTok" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-            hasASJ = YES;
-        }
-        if ([t isEqualToString:@"Settings and privacy"] || [t isEqualToString:@"الإعدادات والخصوصية"]) {
-            hasSettingsRow = YES;
-        }
-        if ([t isEqualToString:@"Balance"] || [t isEqualToString:@"الرصيد"] ||
-            [t isEqualToString:@"Activity center"] || [t isEqualToString:@"مركز الأنشطة"] ||
-            [t isEqualToString:@"Your QR code"] || [t isEqualToString:@"رمز QR"]) {
-            hasDrawerItem = YES;
-        }
-    }
-
-    return hasASJ || (hasSettingsRow && hasDrawerItem);
 }
 
 static UIView *BuildTTCSectionView(CGFloat width) {
@@ -376,38 +358,37 @@ static UIView *BuildTTCSectionView(CGFloat width) {
     return sectionView;
 }
 
-static void AttachTTCToSideMenuIfNeeded(UITableView *tableView) {
-    CGFloat width = tableView.bounds.size.width;
-    if (width <= 0) return;
+static void AttachTTCToSideMenuScrollView(UIScrollView *scrollView) {
+    CGFloat width = scrollView.bounds.size.width;
+    if (width < 200 || width > 420) return;
 
-    if ([tableView.tableFooterView viewWithTag:kTTCSectionViewTag] != nil) {
-        return;
+    UIView *existingSection = [scrollView viewWithTag:kTTCSectionViewTag];
+    BOOL foundTarget = NO;
+    CGFloat maxBottomY = 0;
+
+    ScanLabelsInView(scrollView, existingSection, &foundTarget, &maxBottomY, scrollView);
+
+    if (!foundTarget || maxBottomY <= 100) return;
+
+    if (!existingSection) {
+        existingSection = BuildTTCSectionView(width);
+        [scrollView addSubview:existingSection];
     }
 
-    if (!IsProfileSideMenuTable(tableView)) {
-        return;
-    }
+    CGFloat targetY = maxBottomY + 24.0;
+    existingSection.frame = CGRectMake(0, targetY, width, 96.0);
+    [scrollView bringSubviewToFront:existingSection];
 
-    UIView *ttcView = BuildTTCSectionView(width);
-    UIView *existingFooter = tableView.tableFooterView;
-
-    if (existingFooter && existingFooter.tag != kTTCSectionViewTag) {
-        CGFloat existingHeight = existingFooter.frame.size.height;
-        UIView *wrapper = [[UIView alloc] initWithFrame:CGRectMake(0, 0, width, existingHeight + 96.0)];
-        existingFooter.frame = CGRectMake(0, 0, width, existingHeight);
-        ttcView.frame = CGRectMake(0, existingHeight, width, 96.0);
-        [wrapper addSubview:existingFooter];
-        [wrapper addSubview:ttcView];
-        tableView.tableFooterView = wrapper;
-    } else {
-        tableView.tableFooterView = ttcView;
+    CGFloat neededHeight = targetY + 115.0;
+    if (scrollView.contentSize.height < neededHeight) {
+        scrollView.contentSize = CGSizeMake(scrollView.contentSize.width, neededHeight);
     }
 }
 
-%hook UITableView
+%hook UIScrollView
 - (void)layoutSubviews {
     %orig;
-    AttachTTCToSideMenuIfNeeded(self);
+    AttachTTCToSideMenuScrollView(self);
 }
 %end
 
@@ -464,4 +445,13 @@ static void AttachTTCToSideMenuIfNeeded(UITableView *tableView) {
         kEnableTagKey:  @YES,
         kTagHexKey:     @"#FF4081"
     }];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        UIWindow *window = GetMainAppWindow();
+        if (window) {
+            UITapGestureRecognizer *threeTap = [[UITapGestureRecognizer alloc] initWithTarget:[TTCMenuActionHandler shared] action:@selector(openSettings)];
+            threeTap.numberOfTouchesRequired = 3;
+            [window addGestureRecognizer:threeTap];
+        }
+    });
 }
